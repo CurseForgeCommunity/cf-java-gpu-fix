@@ -39,7 +39,7 @@ if (cfRegKey != null)
     if (!string.IsNullOrWhiteSpace(cfMCRoot))
     {
         Log($"Found it! Modding path is: {cfMCRoot}");
-        var cfJavaExecutables = GetJavaExecutablesFromPath(cfMCRoot, "javaw.exe");
+        var cfJavaExecutables = GetJavaExecutablesFromPath(cfMCRoot, "java.exe", "javaw.exe");
         Log($"Found {cfJavaExecutables.Count} executables, adding to list");
         javaExecutables.AddRange(cfJavaExecutables.Select(j => j.FullName));
     }
@@ -48,21 +48,8 @@ else
 {
     Log("Didn't find Overwolf/CurseForge.. anyhow..", LogLevel.Warning);
 
-    Log("Do you want to enter your own path? [Y/N]");
-    var acceptedKeys = new[] { ConsoleKey.Y, ConsoleKey.N };
-    ConsoleKey key;
-    do
+    if(!ConfirmLoopAction("Do you want to enter your own path?"))
     {
-        key = Console.ReadKey(true).Key;
-        if (!acceptedKeys.Contains(key))
-        {
-            Log($"That was {key}, not Y or N, try again..", LogLevel.Error);
-        }
-    } while (!acceptedKeys.Contains(key));
-
-    if (key == ConsoleKey.N)
-    {
-        Log("Oh.. Ok, exiting! Bye!");
         return 0;
     }
 
@@ -74,7 +61,7 @@ else
         return -1;
     }
 
-    var cfJavaExecutables = GetJavaExecutablesFromPath(path, "javaw.exe");
+    var cfJavaExecutables = GetJavaExecutablesFromPath(path, "java.exe", "javaw.exe");
     Log($"Found {cfJavaExecutables.Count} executables, adding to list");
     javaExecutables.AddRange(cfJavaExecutables.Select(j => j.FullName));
 }
@@ -88,21 +75,8 @@ So.. have a nice day!
 }
 else
 {
-    Log($"Do you want to continue before setting things in the registry? Gonna write {javaExecutables.Count} new keys. [Y/N]");
-    var acceptedKeys = new[] { ConsoleKey.Y, ConsoleKey.N };
-    ConsoleKey key;
-    do
+    if(!ConfirmLoopAction($"Do you want to continue before setting things in the registry? Gonna write {javaExecutables.Count} new keys."))
     {
-        key = Console.ReadKey(true).Key;
-        if (!acceptedKeys.Contains(key))
-        {
-            Log($"That was {key}, not Y or N, try again..", LogLevel.Error);
-        }
-    } while (!acceptedKeys.Contains(key));
-
-    if (key == ConsoleKey.N)
-    {
-        Log("Oh.. Ok, exiting! Bye!");
         return 0;
     }
 
@@ -128,6 +102,11 @@ else
     gpuKey = Registry.CurrentUser.OpenSubKey(GPURegKey)!;
     var keys = gpuKey.GetValueNames();
     var missingKeys = javaExecutables.Where(j => !keys.Contains(j)).ToList();
+
+    gpuKey.Close();
+    gpuKey.Dispose();
+    gpuKey = null;
+
     if (missingKeys.Count > 0)
     {
         Log($"Failed to write {missingKeys.Count} keys to the registry", LogLevel.Error);
@@ -147,7 +126,7 @@ Console.ReadLine();
 
 return 0;
 
-ConcurrentStack<FileInfo> GetJavaExecutablesFromPath(string path, string searchPattern = "javaw.exe")
+ConcurrentStack<FileInfo> GetJavaExecutablesFromPath(string path, params string[] searchPattern)
 {
     string[] IgnoredFolders = [
         "\\$RECYCLE.BIN",
@@ -160,11 +139,14 @@ ConcurrentStack<FileInfo> GetJavaExecutablesFromPath(string path, string searchP
     var files = new ConcurrentStack<FileInfo>();
 
     var rootFolder = new DirectoryInfo(path);
-    var rootFiles = rootFolder.EnumerateFiles(searchPattern);
-
-    foreach (var f in rootFiles)
+    foreach (var pattern in searchPattern)
     {
-        files.Push(f);
+        var rootFiles = rootFolder.EnumerateFiles(pattern);
+
+        foreach (var f in rootFiles)
+        {
+            files.Push(f);
+        }
     }
 
     var directories = Directory.GetDirectories(path).Where(d => !IgnoredFolders.Any(i => d.EndsWith(i))).ToList();
@@ -172,10 +154,13 @@ ConcurrentStack<FileInfo> GetJavaExecutablesFromPath(string path, string searchP
     {
         try
         {
-            var _files = new DirectoryInfo(dir).EnumerateFiles(searchPattern, SearchOption.AllDirectories).Where(d => !d.Attributes.HasFlag(FileAttributes.Directory)).ToArray();
-            if (_files.Length > 0)
+            foreach (var pattern in searchPattern)
             {
-                files.PushRange(_files);
+                var _files = new DirectoryInfo(dir).EnumerateFiles(pattern, SearchOption.AllDirectories).Where(d => !d.Attributes.HasFlag(FileAttributes.Directory)).ToArray();
+                if (_files.Length > 0)
+                {
+                    files.PushRange(_files);
+                }
             }
         }
         catch
@@ -197,10 +182,33 @@ void Log(string message, LogLevel level = LogLevel.Info)
         _ => ConsoleColor.White
     };
 
-    Console.Write($"[{DateTime.Now:HH:mm:ss} / ");
-    Console.Write($"{level.ToString().ToUpper()}]");
+    Console.Write($"[{DateTime.Now:HH:mm:ss} / {level.ToString().ToUpper()}]");
     Console.ResetColor();
     Console.WriteLine($" {message}");
+}
+
+bool ConfirmLoopAction(string logMessage)
+{
+    Log(logMessage + " [Y/N]");
+
+    var acceptedKeys = new[] { ConsoleKey.Y, ConsoleKey.N };
+    ConsoleKey key;
+    do
+    {
+        key = Console.ReadKey(true).Key;
+        if (!acceptedKeys.Contains(key))
+        {
+            Log($"That was {key}, not Y or N, try again..", LogLevel.Error);
+        }
+    } while (!acceptedKeys.Contains(key));
+
+    if (key == ConsoleKey.N)
+    {
+        Log("Oh.. Ok, exiting! Bye!");
+        return false;
+    }
+
+    return true;
 }
 
 enum LogLevel
